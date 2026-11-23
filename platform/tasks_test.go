@@ -102,6 +102,17 @@ func TestTaskManager_Create(t *testing.T) {
 		if body["group_name"] != "my_project" {
 			t.Errorf("expected group_name=my_project, got %v", body["group_name"])
 		}
+		// The backend requires the Task name (sub_group_name) on every task; it defaults to the task name.
+		sent := body["tasks"].([]any)[0].(map[string]any)
+		if sent["sub_group_name"] != "New Task" {
+			t.Errorf("expected sub_group_name=New Task, got %v", sent["sub_group_name"])
+		}
+		// Unset slices must reach the backend as [] (it rejects null for its list fields).
+		for _, key := range []string{"datasets", "benchmarks", "task_languages", "manual_model_predictions"} {
+			if list, ok := sent[key].([]any); !ok || len(list) != 0 {
+				t.Errorf("expected %s=[], got %v", key, sent[key])
+			}
+		}
 		json.NewEncoder(w).Encode(map[string]any{
 			"success":          true,
 			"created_usecases": []string{"new_id_1"},

@@ -108,12 +108,121 @@ func (m *AssetsManager) UploadDataset(ctx context.Context, params UploadDatasetP
 		"upload_filename":                   {filename},
 		"signed_content_type":               {createResp.ContentType},
 	}
+	addTrajectoryFormFields(completePayload, cfg.TrajectoryMapping)
 
 	var resp UploadDatasetResponse
 	err = m.client.DoJSON(ctx, httpclient.RequestParams{
 		Method: "POST", Path: "/complete-dataset-upload", FormBody: completePayload,
 	}, &resp)
 	return &resp, err
+}
+
+// addTrajectoryFormFields adds the /complete-dataset-upload form fields of an agentic
+// upload's trajectory mapping (nothing when there is none).
+func addTrajectoryFormFields(form url.Values, mapping *TrajectoryMapping) {
+	if mapping == nil {
+		return
+	}
+	roleKey := mapping.RoleKey
+	if roleKey == "" {
+		roleKey = "role"
+	}
+	contentKey := mapping.ContentKey
+	if contentKey == "" {
+		contentKey = "content"
+	}
+	roleMapping := mapping.RoleMapping
+	if roleMapping == nil {
+		roleMapping = map[string]string{}
+	}
+	form.Set("trajectory_column_name", mapping.ColumnName)
+	form.Set("trajectory_role_key", roleKey)
+	form.Set("trajectory_content_key", contentKey)
+	form.Set("trajectory_tool_call_key", mapping.ToolCallKey)
+	form.Set("trajectory_tool_call_name_key", mapping.ToolCallNameKey)
+	form.Set("trajectory_tool_call_arguments_key", mapping.ToolCallArgumentsKey)
+	form.Set("trajectory_role_mapping", mustJSON(roleMapping))
+}
+
+// TrajectoryColumn is the extra_columns name of the per-row conversation in
+// DownloadDataset; the backend adds it on its own for agentic tasks.
+const TrajectoryColumn = "trajectory"
+
+// DownloadDatasetParams holds parameters for DownloadDataset.
+type DownloadDatasetParams struct {
+	// TaskID is the task the dataset belongs to. Empty: download a dataset by name only.
+	TaskID string
+	// DatasetName is required without TaskID; with it, defaults to every dataset (or
+	// benchmark) of the task.
+	DatasetName string
+	// IsBenchmark downloads the task's benchmark(s) instead of its dataset(s).
+	IsBenchmark bool
+	// Format is "json" (default) or "csv".
+	Format string
+	// TaskType optionally overrides the task type resolved from the task / dataset.
+	TaskType string
+	// ExtraColumns adds other Data Editor columns per record (entities, data_creation_type, ...).
+	ExtraColumns []string
+	// Filters are optional Data Editor filters.
+	Filters map[string]any
+}
+
+// DownloadDataset downloads a dataset or benchmark (POST /download-dataset) and returns the
+// raw file bytes (a JSON array of records, or CSV). For an agentic task every record
+// carries its "trajectory" (the conversation with tool calls); the backend adds the
+// column on its own.
+func (m *AssetsManager) DownloadDataset(ctx context.Context, params DownloadDatasetParams) ([]byte, error) {
+	if params.TaskID == "" && params.DatasetName == "" {
+		return nil, fmt.Errorf("TaskID or DatasetName is required")
+	}
+	format := params.Format
+	if format == "" {
+		format = "json"
+	}
+	if format != "json" && format != "csv" {
+		return nil, fmt.Errorf("invalid format %q: supported formats are json, csv", format)
+	}
+	filters := params.Filters
+	if filters == nil {
+		filters = map[string]any{}
+	}
+	payload := map[string]any{
+		"client_id":    m.clientID,
+		"is_benchmark": params.IsBenchmark,
+		"format":       format,
+		"filters":      filters,
+	}
+	if params.TaskID != "" {
+		payload["llm_usecase_id"] = params.TaskID
+	}
+	if params.DatasetName != "" {
+		payload["dataset_name"] = params.DatasetName
+	}
+	if params.TaskType != "" {
+		payload["task_type"] = params.TaskType
+	}
+	if len(params.ExtraColumns) > 0 {
+		payload["extra_columns"] = params.ExtraColumns
+	}
+	body, _, err := m.client.Do(ctx, httpclient.RequestParams{
+		Method: "POST", Path: "/download-dataset", JSONBody: payload,
+	})
+	return body, err
+}
+
+// DownloadDatasetRecords downloads a dataset or benchmark as JSON and parses its records.
+// Agentic records carry their conversation under "trajectory".
+func (m *AssetsManager) DownloadDatasetRecords(ctx context.Context, params DownloadDatasetParams) ([]map[string]any, error) {
+	params.Format = "json"
+	body, err := m.DownloadDataset(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	var records []map[string]any
+	if err := json.Unmarshal(body, &records); err != nil {
+		return nil, fmt.Errorf("parse dataset records: %w", err)
+	}
+	return records, nil
 }
 
 // UploadHuggingFaceDatasetParams holds parameters for HuggingFace dataset upload.

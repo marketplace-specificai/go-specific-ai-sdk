@@ -173,21 +173,55 @@ All options use the functional options pattern (`WithXxx`):
 | `List(ctx)` | List all tasks grouped by project |
 | `Get(ctx, taskID)` | Fetch a single task |
 | `Create(ctx, projectName, tasks, projectGoal)` | Create tasks |
-| `Edit(ctx, taskID, params)` | Update task fields |
+| `Edit(ctx, taskID, params)` | Update task fields (incl. `AutonomyLevel` / `AgentConfig`) |
+| `DiscoverAgentTools(ctx, params)` | List the tools an MCP server or OpenAPI spec exposes |
+| `BuildToolSource(ctx, params)` | Build one `AgentConfig.ToolSources` entry (discovers tools live) |
 | `SaveTeacherAndPrompt(ctx, ...)` | Set teacher model and prompt |
+| `SaveTeacher(ctx, params)` | Same, plus the teacher's system prompt (`TeacherSystemPrompt`, what an agentic teacher does with its tools) |
 | `SetComparisonConfig(ctx, ...)` | Configure comparison mode |
 | `Delete(ctx, taskID)` | Delete a task |
+
+#### Agentic tasks
+
+A generative task with `AutonomyLevel` 2 to 4 is trained and evaluated as a tool-calling
+agent. Its tools come from `AgentConfig.ToolSources`; build each source with
+`BuildToolSource`, which runs the same live discovery the Agent Config wizard step does:
+
+```go
+source, err := client.Tasks.BuildToolSource(ctx, platform.ToolSourceParams{
+    Type:  platform.ToolSourceMCP,
+    URL:   "https://mcp.example.com/mcp",
+    Tools: []string{"find_hotel", "book_hotel"}, // empty: every discovered tool
+})
+if err != nil {
+    log.Fatal(err)
+}
+_, err = client.Tasks.Create(ctx, "agents", []platform.TaskCreate{{
+    TaskName:      "hotel-agent",
+    TaskType:      "SummarizationResponse",
+    TaskGoal:      "Book hotels for travellers",
+    AutonomyLevel: platform.AutonomyAgentDecidesTools,
+    AgentConfig:   &platform.AgentConfig{ToolSources: []platform.ToolSource{*source}},
+}}, "")
+```
+
+Upload the agent's conversations with `DatasetConfig.TrajectoryMapping` (the column
+holding each row's messages), and read the evaluation's Agentic Metrics with
+`metrics.AgenticMetrics()` (success rate, turn count, tools used; `nil` for other tasks).
+`DownloadDataset` / `DownloadDatasetRecords` return every record with its `trajectory`.
 
 ### Assets (`client.Assets`)
 
 | Method | Description |
 |---|---|
-| `UploadDataset(ctx, params)` | Upload a local file as dataset/benchmark |
+| `UploadDataset(ctx, params)` | Upload a local file as dataset/benchmark (`Config.TrajectoryMapping` for agentic data) |
 | `UploadHuggingFaceDataset(ctx, params)` | Import a HuggingFace dataset |
 | `GetUploadStatus(ctx, statusID)` | Check upload processing status |
 | `GetFileColumns(ctx, filePath)` | Infer columns from a local file |
 | `GetFileLabels(ctx, ...)` | Infer labels from a file column |
 | `DeleteDataset(ctx, ...)` | Delete a dataset/benchmark |
+| `DownloadDataset(ctx, params)` | Download a dataset/benchmark as raw JSON or CSV bytes |
+| `DownloadDatasetRecords(ctx, params)` | Download a dataset/benchmark as parsed records (agentic rows carry `trajectory`) |
 | `GetLowConfidenceSamples(ctx, ...)` | Fetch samples for re-annotation |
 
 ### Trainings (`client.Trainings`)
@@ -204,7 +238,7 @@ All options use the functional options pattern (`WithXxx`):
 
 | Method | Description |
 |---|---|
-| `GetMetrics(ctx, params)` | Fetch evaluation metrics |
+| `GetMetrics(ctx, params)` | Fetch evaluation metrics (`metrics.AgenticMetrics()` for agentic tasks) |
 | `ListVersions(ctx, taskID)` | List model versions with metrics |
 | `DeleteVersion(ctx, taskID, version)` | Delete a model version |
 | `Deploy(ctx, ...)` | Deploy/undeploy a model |

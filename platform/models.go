@@ -34,19 +34,44 @@ type GetMetricsParams struct {
 func (m *ModelManager) GetMetrics(ctx context.Context, params GetMetricsParams) (*ModelMetrics, error) {
 	payload := map[string]any{
 		"client_id":            m.clientID,
-		"llm_usecase_id":      params.TaskID,
-		"version":             params.Version,
-		"comparison_mode":     params.ComparisonMode,
+		"llm_usecase_id":       params.TaskID,
+		"version":              params.Version,
+		"comparison_mode":      params.ComparisonMode,
 		"compare_with_version": params.CompareWithVersion,
-		"compare_with_file":   params.CompareWithFile,
-		"sub_task_type":       params.SubTaskType,
-		"task_type":           params.TaskType,
+		"compare_with_file":    params.CompareWithFile,
+		"sub_task_type":        params.SubTaskType,
+		"task_type":            params.TaskType,
 	}
 	var resp ModelMetrics
 	err := m.client.DoJSON(ctx, httpclient.RequestParams{
 		Method: "POST", Path: "/evaluation", JSONBody: payload,
 	}, &resp)
 	return &resp, err
+}
+
+// AgenticMetrics returns the Agentic Metrics of an agentic task's evaluation (success
+// rate, turn count and tools used for the version and the model it is compared with),
+// or nil for other tasks. The raw payload stays in AllMetrics["agentic_metrics"].
+func (mm *ModelMetrics) AgenticMetrics() *AgenticMetrics {
+	if mm == nil || mm.AllMetrics == nil {
+		return nil
+	}
+	raw, ok := mm.AllMetrics["agentic_metrics"].(map[string]any)
+	if !ok || raw == nil {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var out AgenticMetrics
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil
+	}
+	if out.Student == nil && out.Teacher == nil {
+		return nil
+	}
+	return &out
 }
 
 // ListVersions returns all model versions for a task with optional metrics.
@@ -179,7 +204,7 @@ func (m *ModelManager) Deploy(ctx context.Context, taskID, taskType string, vers
 		requestType = "deploy"
 	}
 	payload := map[string]any{
-		"client_id":         m.clientID,
+		"client_id":        m.clientID,
 		"llm_usecase_id":   taskID,
 		"task_type":        taskType,
 		"request_type":     requestType,
@@ -216,9 +241,9 @@ func (m *ModelManager) Evaluate(ctx context.Context, taskID string, version *flo
 	err := m.client.DoJSON(ctx, httpclient.RequestParams{
 		Method: "POST", Path: "/recalculate-evaluation",
 		JSONBody: map[string]any{
-			"client_id":       m.clientID,
-			"llm_usecase_id":  taskID,
-			"version":         *ver,
+			"client_id":      m.clientID,
+			"llm_usecase_id": taskID,
+			"version":        *ver,
 		},
 	}, &resp)
 	return resp, err
@@ -244,16 +269,16 @@ func (m *ModelManager) GetBenchmarkPredictions(ctx context.Context, params GetBe
 	for page := 0; ; page++ {
 		payload := map[string]any{
 			"client_id":             m.clientID,
-			"llm_usecase_id":       params.TaskID,
-			"version":              params.Version,
-			"page":                 page,
-			"page_size":            params.PageSize,
-			"filters":              map[string]any{},
-			"comparison_version":   params.CompareWithVersion,
+			"llm_usecase_id":        params.TaskID,
+			"version":               params.Version,
+			"page":                  page,
+			"page_size":             params.PageSize,
+			"filters":               map[string]any{},
+			"comparison_version":    params.CompareWithVersion,
 			"is_version_comparison": params.CompareWithVersion != nil,
-			"is_file_comparison":   params.CompareWithFile,
-			"sub_task_type":        params.SubTaskType,
-			"primary_model":       "student",
+			"is_file_comparison":    params.CompareWithFile,
+			"sub_task_type":         params.SubTaskType,
+			"primary_model":         "student",
 		}
 
 		body, _, err := m.client.Do(ctx, httpclient.RequestParams{
@@ -285,7 +310,7 @@ func (m *ModelManager) DownloadModel(ctx context.Context, taskID string, version
 	_, _, err := m.client.Do(ctx, httpclient.RequestParams{
 		Method: "POST", Path: "/download-model-request",
 		JSONBody: map[string]any{
-			"client_id":         m.clientID,
+			"client_id":        m.clientID,
 			"llm_usecase_id":   taskID,
 			"deployed_version": version,
 			"client_uuid":      clientUUID,
@@ -312,7 +337,7 @@ func (m *ModelManager) DownloadModel(ctx context.Context, taskID string, version
 		body, _, err := m.client.Do(ctx, httpclient.RequestParams{
 			Method: "POST", Path: "/wait-download-completion",
 			JSONBody: map[string]any{"client_uuid": clientUUID, "timeout_s": pt},
-			Timeout: time.Duration(pt+10) * time.Second,
+			Timeout:  time.Duration(pt+10) * time.Second,
 		})
 		if err != nil {
 			continue
@@ -365,11 +390,11 @@ func (m *ModelManager) DownloadModel(ctx context.Context, taskID string, version
 	streamBody, _, err := m.client.Do(ctx, httpclient.RequestParams{
 		Method: "POST", Path: "/download-model",
 		JSONBody: map[string]any{
-			"client_id":       m.clientID,
-			"llm_usecase_id":  taskID,
-			"version":         resolvedVersion,
-			"download_path":   downloadPath,
-			"filename":        filename,
+			"client_id":      m.clientID,
+			"llm_usecase_id": taskID,
+			"version":        resolvedVersion,
+			"download_path":  downloadPath,
+			"filename":       filename,
 		},
 		Timeout: 300 * time.Second,
 	})
@@ -411,11 +436,11 @@ func (m *ModelManager) StreamDownload(ctx context.Context, taskID string, versio
 	os.MkdirAll(filepath.Dir(out), 0o755)
 
 	payload := map[string]any{
-		"client_id":       m.clientID,
-		"llm_usecase_id":  taskID,
-		"version":         version,
-		"download_path":   downloadPath,
-		"filename":        filename,
+		"client_id":      m.clientID,
+		"llm_usecase_id": taskID,
+		"version":        version,
+		"download_path":  downloadPath,
+		"filename":       filename,
 	}
 
 	bodyBytes, err := json.Marshal(payload)
