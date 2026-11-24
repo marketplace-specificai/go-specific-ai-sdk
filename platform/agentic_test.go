@@ -504,7 +504,7 @@ func TestModelMetrics_AgenticMetrics(t *testing.T) {
 		"all_metrics": map[string]any{
 			"agentic_metrics": map[string]any{
 				"student": map[string]any{
-					"success_rate": 0.94, "successful": 47, "total": 50,
+					"tool_coverage": 0.94, "successful": 47, "total": 50,
 					"turn_count": map[string]any{"avg": 6.2, "max": 11, "min": 2},
 					"tool_calls": map[string]any{"avg": 3.1, "max": 7, "min": 0},
 				},
@@ -525,7 +525,7 @@ func TestModelMetrics_AgenticMetrics(t *testing.T) {
 	if agentic == nil || agentic.Student == nil || agentic.Teacher != nil {
 		t.Fatalf("unexpected agentic metrics %+v", agentic)
 	}
-	if *agentic.Student.SuccessRate != 0.94 || agentic.Student.Successful != 47 || agentic.Student.Total != 50 {
+	if *agentic.Student.ToolCoverage != 0.94 || agentic.Student.Successful != 47 || agentic.Student.Total != 50 {
 		t.Fatalf("unexpected student summary %+v", agentic.Student)
 	}
 	if *agentic.Student.TurnCount.Avg != 6.2 || *agentic.Student.ToolCalls.Max != 7 {

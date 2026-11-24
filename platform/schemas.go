@@ -181,12 +181,12 @@ type AgenticMetricStats struct {
 	Min *float64 `json:"min,omitempty"`
 }
 
-// AgenticMetricsSummary is the Agentic Metrics of one model: success rate, turns and tool
+// AgenticMetricsSummary is the Agentic Metrics of one model: tool coverage, turns and tool
 // calls per conversation.
 type AgenticMetricsSummary struct {
-	SuccessRate *float64           `json:"success_rate,omitempty"`
-	Successful  int                `json:"successful"`
-	Total       int                `json:"total"`
+	ToolCoverage *float64           `json:"tool_coverage,omitempty"`
+	Successful   int                `json:"successful"`
+	Total        int                `json:"total"`
 	TurnCount   AgenticMetricStats `json:"turn_count"`
 	ToolCalls   AgenticMetricStats `json:"tool_calls"`
 }
