@@ -13,6 +13,22 @@ The rows below for published versions were verified by downloading the module
 zips from `proxy.golang.org` and grepping them, not by reading this repository.
 Module path: `github.com/marketplace-specificai/go-specific-ai-sdk`.
 
+## [Unreleased]
+
+### Added
+
+- `client.HuggingFace` (`HuggingFaceManager`): `Connection` (the Hugging Face account connected
+  for the API key's user; never the token), `SearchDatasets` (`HFScopeMine` / `HFScopeAll`),
+  `GetDataset`, and the export flow `GetExportOptions`, `CheckExportRepo`, `PreviewExport`,
+  `Export`, `GetExport`, `ListExports`, `CancelExport`, `WaitForExport`, publishing a task's
+  training data, benchmarks or both as a Hub dataset (Parquet per split plus a dataset card).
+  Connecting, replacing or removing the token stays in the web app (Settings > Hugging Face).
+- `UploadHuggingFaceDatasetParams.EmptyMultilabelHandling` (`none_selected` | `unlabeled` |
+  `exclude`) and `.Revision`.
+- Schemas: `HuggingFaceConnection`, `HuggingFaceDatasetSearch`, `HuggingFaceDatasetDetails`,
+  `HuggingFaceExportOptions`, `HuggingFaceExportRepoCheck`, `HuggingFaceExportPreview`,
+  `HuggingFaceExport` (`IsTerminal`).
+
 ## [v0.2.0] - 2026-11-17
 
 The minor bump is for the breaking inference change below: the platform no

@@ -34,10 +34,11 @@ func gatewayRoot(baseURL string) string {
 // Both modes can be active simultaneously.
 type Client struct {
 	// Platform managers (nil when base_url is not configured).
-	Tasks     *platform.TaskManager
-	Assets    *platform.AssetsManager
-	Trainings *platform.TrainingManager
-	Models    *platform.ModelManager
+	Tasks       *platform.TaskManager
+	Assets      *platform.AssetsManager
+	Trainings   *platform.TrainingManager
+	Models      *platform.ModelManager
+	HuggingFace *platform.HuggingFaceManager
 
 	platform  *platform.Client
 	inference *inference.Client
@@ -99,6 +100,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		c.Assets = c.platform.Assets
 		c.Trainings = c.platform.Trainings
 		c.Models = c.platform.Models
+		c.HuggingFace = c.platform.HuggingFace
 	}
 
 	baseURL := strings.TrimRight(cfg.baseURL, "/")

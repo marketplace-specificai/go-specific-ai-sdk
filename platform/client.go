@@ -15,6 +15,8 @@ type Client struct {
 	Assets    *AssetsManager
 	Trainings *TrainingManager
 	Models    *ModelManager
+	// HuggingFace: the caller's Hub connection, dataset search and details, export of a task's data.
+	HuggingFace *HuggingFaceManager
 }
 
 // NewClient creates a new platform client backed by the given HTTP client.
@@ -27,6 +29,7 @@ func NewClient(httpClient *httpclient.Client) *Client {
 	c.Assets = &AssetsManager{client: httpClient, clientID: c.clientID}
 	c.Trainings = &TrainingManager{client: httpClient, clientID: c.clientID, tasks: c.Tasks}
 	c.Models = &ModelManager{client: httpClient, clientID: c.clientID}
+	c.HuggingFace = &HuggingFaceManager{client: httpClient, clientID: c.clientID}
 	return c
 }
 

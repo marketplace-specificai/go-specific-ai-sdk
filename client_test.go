@@ -51,6 +51,9 @@ func TestNewClient_PlatformMode(t *testing.T) {
 	if client.Models == nil {
 		t.Fatal("expected Models manager to be initialized")
 	}
+	if client.HuggingFace == nil {
+		t.Fatal("expected HuggingFace manager to be initialized")
+	}
 }
 
 func TestNewClient_InferenceMode(t *testing.T) {

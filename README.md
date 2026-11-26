@@ -215,7 +215,7 @@ holding each row's messages), and read the evaluation's Agentic Metrics with
 | Method | Description |
 |---|---|
 | `UploadDataset(ctx, params)` | Upload a local file as dataset/benchmark (`Config.TrajectoryMapping` for agentic data) |
-| `UploadHuggingFaceDataset(ctx, params)` | Import a HuggingFace dataset |
+| `UploadHuggingFaceDataset(ctx, params)` | Import a Hugging Face dataset (`EmptyMultilabelHandling` for rows without a label, `Revision` to pin the Hub commit) |
 | `GetUploadStatus(ctx, statusID)` | Check upload processing status |
 | `GetFileColumns(ctx, filePath)` | Infer columns from a local file |
 | `GetFileLabels(ctx, ...)` | Infer labels from a file column |
@@ -245,6 +245,48 @@ holding each row's messages), and read the evaluation's Agentic Metrics with
 | `Evaluate(ctx, taskID, version)` | Trigger re-evaluation |
 | `GetBenchmarkPredictions(ctx, params)` | Fetch benchmark predictions |
 | `DownloadModel(ctx, ...)` | Download a model artifact |
+
+### Hugging Face (`client.HuggingFace`)
+
+The Hub, with the token the API key's user connected under Settings > Hugging Face in the
+web app. The token is never returned and cannot be set or removed through the API; `Connection`
+reports what is stored (`Permission` must be `write` to export). Importing stays on
+`client.Assets.UploadHuggingFaceDataset`.
+
+| Method | Description |
+|---|---|
+| `Connection(ctx)` | Connected account: `Status`, `Username`, `Orgs`, `Permission`, `WriteNamespaces`, `TokenLast4` |
+| `SearchDatasets(ctx, query, scope, limit)` | `HFScopeMine` (own and organization datasets) or `HFScopeAll` (public Hub); a dataset link resolves to that dataset; `.Datasets()` flattens the groups |
+| `GetDataset(ctx, datasetID, taskType)` | Splits, columns, revision, suggested splits, gated access, the mapping a SpecificAI export left, earlier imports, `TaskSupported` |
+| `GetExportOptions(ctx, taskID, filters, extraColumns)` | Writable namespaces, row counts, columns (each `name` and `pii_suspect`), licenses, task categories, active / last export |
+| `CheckExportRepo(ctx, taskID, namespace, name)` | `available`, `exists_same_task`, `exists_workspace`, `exists_other`, `invalid`, `no_write` |
+| `PreviewExport(ctx, params)` | Dataset card and statistics without uploading |
+| `Export(ctx, params)` | Start a background export (`HuggingFaceExportParams`: `Content`, `RowsScope`, `Public` + `ApprovalConfirmed`, `ExcludedColumns`, `License`, ...) |
+| `GetExport` / `ListExports` / `CancelExport` | Follow or stop a run |
+| `WaitForExport(ctx, exportID, pollInterval)` | Poll until `completed`, `failed` or `cancelled` (`IsTerminal()`); returns the last status with `ctx.Err()` on timeout |
+
+```go
+hub := client.HuggingFace
+conn, _ := hub.Connection(ctx)
+if conn.Permission != "write" {
+    log.Fatal("connect a Hugging Face token with write access under Settings > Hugging Face")
+}
+options, _ := hub.GetExportOptions(ctx, taskID, nil, nil)
+started, err := hub.Export(ctx, platform.HuggingFaceExportParams{
+    TaskID:    taskID,
+    Namespace: options.Namespaces[0].Name,
+    Name:      "tickets",
+    Content:   platform.HFExportTrainAndBenchmark,
+    License:   "mit",
+})
+if err != nil {
+    log.Fatal(err)
+}
+ctx, cancel := context.WithTimeout(ctx, time.Hour)
+defer cancel()
+done, err := hub.WaitForExport(ctx, started.ExportID, 3*time.Second)
+fmt.Println(done.Status, done.URL, err)
+```
 
 ## Error Handling
 

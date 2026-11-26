@@ -187,8 +187,8 @@ type AgenticMetricsSummary struct {
 	ToolCoverage *float64           `json:"tool_coverage,omitempty"`
 	Successful   int                `json:"successful"`
 	Total        int                `json:"total"`
-	TurnCount   AgenticMetricStats `json:"turn_count"`
-	ToolCalls   AgenticMetricStats `json:"tool_calls"`
+	TurnCount    AgenticMetricStats `json:"turn_count"`
+	ToolCalls    AgenticMetricStats `json:"tool_calls"`
 }
 
 // AgenticMetrics is all_metrics.agentic_metrics: the trained version (Student) beside the
@@ -282,6 +282,208 @@ type HuggingFaceDatasetSplitsResponse struct {
 	Success bool     `json:"success"`
 	Splits  []string `json:"splits"`
 	Error   string   `json:"error,omitempty"`
+}
+
+// ---- Hugging Face Hub integration (client.HuggingFace) ----
+
+// HuggingFaceConnection is GET /hugging-face/connection: the caller's stored Hub account, never the token.
+type HuggingFaceConnection struct {
+	// Status is "not_connected", "connected" or "invalid" (stored but rejected by the Hub on the last check).
+	Status          string   `json:"status"`
+	Username        string   `json:"username,omitempty"`
+	Fullname        string   `json:"fullname,omitempty"`
+	Orgs            []string `json:"orgs"`
+	Permission      string   `json:"permission,omitempty"` // "read" | "write"
+	WriteNamespaces []string `json:"write_namespaces"`
+	TokenLast4      string   `json:"token_last4,omitempty"`
+	CheckedAt       string   `json:"checked_at,omitempty"`
+}
+
+// HuggingFaceDatasetItem is one Hub dataset in a search result.
+type HuggingFaceDatasetItem struct {
+	ID        string `json:"id"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Private   bool   `json:"private"`
+	// Gated is false, "auto" or "manual".
+	Gated                any    `json:"gated"`
+	Rows                 *int   `json:"rows,omitempty"`
+	LastModified         string `json:"last_modified,omitempty"`
+	Downloads            *int   `json:"downloads,omitempty"`
+	ExportedFromSpecific bool   `json:"exported_from_specific"`
+	InWorkspace          bool   `json:"in_workspace"`
+	TooLarge             bool   `json:"too_large"`
+}
+
+// HuggingFaceDatasetGroup is the search results of one account / organization, or the Hub-wide "public" group.
+type HuggingFaceDatasetGroup struct {
+	Namespace string                   `json:"namespace"`
+	Kind      string                   `json:"kind"` // "user" | "organization" | "public"
+	Datasets  []HuggingFaceDatasetItem `json:"datasets"`
+}
+
+// HuggingFaceDatasetSearch is POST /hugging-face/datasets/search.
+type HuggingFaceDatasetSearch struct {
+	Scope                 string                    `json:"scope"`
+	Query                 string                    `json:"query"`
+	ResolvedLink          string                    `json:"resolved_link,omitempty"`
+	Groups                []HuggingFaceDatasetGroup `json:"groups"`
+	Total                 int                       `json:"total"`
+	OrganizationsSearched int                       `json:"organizations_searched"`
+}
+
+// Datasets returns every result across groups, in the order the platform lists them.
+func (s *HuggingFaceDatasetSearch) Datasets() []HuggingFaceDatasetItem {
+	var items []HuggingFaceDatasetItem
+	for _, group := range s.Groups {
+		items = append(items, group.Datasets...)
+	}
+	return items
+}
+
+// HuggingFaceSplit is a split of a Hub dataset and its row count when known.
+type HuggingFaceSplit struct {
+	Name string `json:"name"`
+	Rows *int   `json:"rows,omitempty"`
+}
+
+// HuggingFaceColumn is a column of a Hub dataset and its type.
+type HuggingFaceColumn struct {
+	Name string `json:"name"`
+	Type string `json:"type,omitempty"`
+}
+
+// HuggingFaceAlreadyImported is a platform dataset built from a Hub dataset before.
+type HuggingFaceAlreadyImported struct {
+	DatasetName           string `json:"dataset_name"`
+	Split                 string `json:"split"`
+	IsBenchmark           bool   `json:"is_benchmark"`
+	ImportedAt            string `json:"imported_at,omitempty"`
+	NewerVersionAvailable bool   `json:"newer_version_available"`
+}
+
+// HuggingFaceDatasetDetails is POST /hugging-face/datasets/details: what the import wizard shows before mapping columns.
+type HuggingFaceDatasetDetails struct {
+	HuggingFaceDatasetItem
+	URL                 string              `json:"url"`
+	Description         string              `json:"description,omitempty"`
+	License             string              `json:"license,omitempty"`
+	Languages           []string            `json:"languages"`
+	SizeBytes           *int64              `json:"size_bytes,omitempty"`
+	Splits              []HuggingFaceSplit  `json:"splits"`
+	Columns             []string            `json:"columns"`
+	ColumnTypes         []HuggingFaceColumn `json:"column_types"`
+	Revision            string              `json:"revision,omitempty"`
+	SuggestedTrainSplit string              `json:"suggested_train_split,omitempty"`
+	SuggestedTestSplit  string              `json:"suggested_test_split,omitempty"`
+	RowLimit            *int                `json:"row_limit,omitempty"`
+	GatedAccessGranted  *bool               `json:"gated_access_granted,omitempty"`
+	// ExportedMapping is the column mapping saved when the dataset was published with Export to Hugging Face.
+	ExportedMapping map[string]any               `json:"exported_mapping,omitempty"`
+	AlreadyImported []HuggingFaceAlreadyImported `json:"already_imported"`
+	TaskSupported   bool                         `json:"task_supported"`
+}
+
+// HuggingFaceExportNamespace is an account or organization the token may export to.
+type HuggingFaceExportNamespace struct {
+	Name     string `json:"name"`
+	Kind     string `json:"kind"` // "user" | "organization"
+	CanWrite bool   `json:"can_write"`
+}
+
+// HuggingFaceExportOption is a license or task category choice.
+type HuggingFaceExportOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// HuggingFaceExport is one export job (POST /hugging-face/export, GET /hugging-face/export/{export_id}).
+type HuggingFaceExport struct {
+	ExportID  string `json:"export_id"`
+	TaskID    string `json:"llm_usecase_id"`
+	RepoID    string `json:"repo_id"`
+	URL       string `json:"url"`
+	Private   bool   `json:"private"`
+	Content   string `json:"content"`
+	RowsScope string `json:"rows_scope"`
+	IsUpdate  bool   `json:"is_update"`
+	// Status is queued, preparing, converting, card, uploading, completed, failed or cancelled.
+	Status       string         `json:"status"`
+	Percent      int            `json:"percent"`
+	Step         int            `json:"step"`
+	Steps        []string       `json:"steps"`
+	RowsTotal    int            `json:"rows_total"`
+	RowsBySplit  map[string]int `json:"rows_by_split"`
+	Columns      []string       `json:"columns"`
+	SizeBytes    *int64         `json:"size_bytes,omitempty"`
+	ErrorCode    string         `json:"error_code,omitempty"`
+	ErrorMessage string         `json:"error_message,omitempty"`
+	// ErrorDetails is the technical line behind ErrorMessage (Hub status, exception type); never the token.
+	ErrorDetails    string `json:"error_details,omitempty"`
+	CancelRequested bool   `json:"cancel_requested"`
+	CreatedAt       string `json:"created_at,omitempty"`
+	FinishedAt      string `json:"finished_at,omitempty"`
+}
+
+// IsTerminal reports whether the export ended (completed, failed or cancelled).
+func (e *HuggingFaceExport) IsTerminal() bool {
+	switch e.Status {
+	case "completed", "failed", "cancelled":
+		return true
+	}
+	return false
+}
+
+// HuggingFaceExportOptions is POST /hugging-face/export/options: what the export form offers for a task.
+type HuggingFaceExportOptions struct {
+	Connection HuggingFaceConnection        `json:"connection"`
+	Namespaces []HuggingFaceExportNamespace `json:"namespaces"`
+	Task       map[string]any               `json:"task"`
+	Rows       map[string]int               `json:"rows"`
+	// Columns are the current Data Editor view; AllColumns every column the task can export.
+	Columns        []map[string]any          `json:"columns"`
+	AllColumns     []map[string]any          `json:"all_columns"`
+	Licenses       []HuggingFaceExportOption `json:"licenses"`
+	TaskCategories []HuggingFaceExportOption `json:"task_categories"`
+	Supported      bool                      `json:"supported"`
+	ActiveExport   *HuggingFaceExport        `json:"active_export,omitempty"`
+	LastExport     *HuggingFaceExport        `json:"last_export,omitempty"`
+}
+
+// HuggingFaceExportRepoCheck is POST /hugging-face/export/check-repo.
+type HuggingFaceExportRepoCheck struct {
+	RepoID string `json:"repo_id"`
+	// State is available, exists_same_task, exists_workspace, exists_other, invalid or no_write.
+	State          string `json:"state"`
+	Message        string `json:"message"`
+	Private        *bool  `json:"private,omitempty"`
+	LastExportedAt string `json:"last_exported_at,omitempty"`
+	ExistingRows   *int   `json:"existing_rows,omitempty"`
+	LastExportRows *int   `json:"last_export_rows,omitempty"`
+	// ChangedSinceLastExport says whether the datasets were edited after the previous export (nil: no export to compare).
+	ChangedSinceLastExport *bool `json:"changed_since_last_export,omitempty"`
+}
+
+// HuggingFaceExportPreview is POST /hugging-face/export/preview: the dataset card as it will be published.
+type HuggingFaceExportPreview struct {
+	RepoID     string           `json:"repo_id"`
+	Readme     string           `json:"readme"`
+	PrettyName string           `json:"pretty_name"`
+	Private    bool             `json:"private"`
+	Rows       int              `json:"rows"`
+	Splits     []map[string]any `json:"splits"`
+	Columns    []string         `json:"columns"`
+	Fields     []map[string]any `json:"fields"`
+	Stats      map[string]any   `json:"stats"`
+	ExampleRow map[string]any   `json:"example_row,omitempty"`
+	// SizeBytes is an estimate; the finished export reports the exact size.
+	SizeBytes  int64  `json:"size_bytes"`
+	FileFormat string `json:"file_format"`
+	// ScopeNote is set when the distributions describe the whole dataset rather than the filtered view.
+	ScopeNote              string         `json:"scope_note,omitempty"`
+	ChangedSinceLastExport *bool          `json:"changed_since_last_export,omitempty"`
+	IsUpdate               bool           `json:"is_update"`
+	HubTags                map[string]any `json:"hub_tags"`
 }
 
 // ModelResponse is a single prediction row from /model-responses.

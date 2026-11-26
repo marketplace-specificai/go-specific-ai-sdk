@@ -239,9 +239,17 @@ type UploadHuggingFaceDatasetParams struct {
 	IsMultilabel     bool
 	Delimiter        string
 	DatasetName      string
+	// EmptyMultilabelHandling: what to do with a record whose label cell is empty. "unlabeled" keeps it as
+	// an unlabeled example (it counts in the dataset but training leaves it out until labeled), "exclude"
+	// skips it, "none_selected" (multi-label only, the backend default) keeps it with none of the labels.
+	EmptyMultilabelHandling string
+	// Revision is the Hub commit sha the dataset was inspected at (HuggingFaceManager.GetDataset); recorded
+	// on the imported dataset so a later import can tell a newer version is available.
+	Revision string
 }
 
-// UploadHuggingFaceDataset imports a HuggingFace dataset.
+// UploadHuggingFaceDataset imports a HuggingFace dataset. Private and gated datasets need the user's
+// Hugging Face token, connected under Settings > Hugging Face (HuggingFaceManager.Connection reports it).
 func (m *AssetsManager) UploadHuggingFaceDataset(ctx context.Context, params UploadHuggingFaceDatasetParams) (*UploadHuggingFaceDatasetResponse, error) {
 	if params.DataCreationType == "" {
 		params.DataCreationType = "huggingface"
@@ -267,6 +275,12 @@ func (m *AssetsManager) UploadHuggingFaceDataset(ctx context.Context, params Upl
 	}
 	if params.DatasetName != "" {
 		payload["dataset_name"] = params.DatasetName
+	}
+	if params.EmptyMultilabelHandling != "" {
+		payload["empty_multilabel_handling"] = params.EmptyMultilabelHandling
+	}
+	if params.Revision != "" {
+		payload["revision"] = params.Revision
 	}
 
 	var resp UploadHuggingFaceDatasetResponse
