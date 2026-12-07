@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/marketplace-specificai/go-specific-ai-sdk/harness"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/inference"
 )
 
@@ -474,5 +475,33 @@ func TestBaseURL_WithWorkspaceIDAndModelIDRoutesToGateway(t *testing.T) {
 	// The gateway resolves the Triton model internally - no model name in the client URL.
 	if want := "/" + workspaceID + "/models/" + modelID + "/infer"; gotPath != want {
 		t.Fatalf("expected path %s, got %s", want, gotPath)
+	}
+}
+
+func TestClientHarnessUsesClientCredentials(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/public/inference-endpoint/tid":
+			_ = json.NewEncoder(w).Encode(map[string]string{"model_id": "tid.v1", "model_url": "http://" + r.Host + "/m/v1/chat/completions"})
+		case "/public/harness-contract/tid":
+			_, _ = w.Write([]byte(`{"system_prompt": "p"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	client, err := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := client.Harness(context.Background(), harness.WithTaskID("tid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Contract().SystemPrompt != "p" || len(auth) != 2 || auth[0] != "Bearer sk-1" || auth[1] != "Bearer sk-1" {
+		t.Errorf("contract = %+v, auth = %v", h.Contract(), auth)
 	}
 }

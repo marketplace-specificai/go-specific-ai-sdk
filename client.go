@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marketplace-specificai/go-specific-ai-sdk/harness"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/inference"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/internal/httpclient"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/platform"
@@ -44,6 +45,8 @@ type Client struct {
 	inference *inference.Client
 	tracer    *tracing.Collector
 	trace     bool
+	baseURL   string
+	apiKey    string
 }
 
 // NewClient creates a new SpecificAI client with the given options.
@@ -67,7 +70,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		cfg.apiKey = os.Getenv("SPECIFIC_AI_API_KEY")
 	}
 
-	c := &Client{trace: cfg.trace}
+	c := &Client{trace: cfg.trace, baseURL: cfg.baseURL, apiKey: cfg.apiKey}
 
 	if cfg.baseURL != "" {
 		httpOpts := []httpclient.Option{
@@ -292,6 +295,18 @@ func (c *Client) LogEntityRecognition(ctx context.Context, example string, entit
 		response = &inference.EntityRecognitionResponse{Entities: entities}
 	}
 	return c.log(example, response, taskName, projectName, string(inference.TaskTypeEntityRecognition), opts...)
+}
+
+// Harness runs an agentic task's deployed model under the harness it was
+// trained with, using this client's base URL and API key:
+//
+//	h, err := client.Harness(ctx, harness.WithTaskName("restaurant-agent"), harness.WithTools(search))
+//
+// See the harness package for the options and for running against your own
+// OpenAI-compatible server.
+func (c *Client) Harness(ctx context.Context, opts ...harness.Option) (*harness.Harness, error) {
+	defaults := []harness.Option{harness.WithBaseURL(c.baseURL), harness.WithAPIKey(c.apiKey)}
+	return harness.New(ctx, append(defaults, opts...)...)
 }
 
 // Close flushes pending traces and releases resources.

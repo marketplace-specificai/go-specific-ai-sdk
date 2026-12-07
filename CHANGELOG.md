@@ -13,10 +13,29 @@ The rows below for published versions were verified by downloading the module
 zips from `proxy.golang.org` and grepping them, not by reading this repository.
 Module path: `github.com/marketplace-specificai/go-specific-ai-sdk`.
 
-## [Unreleased]
+## [v0.3.0] - Unreleased
 
 ### Added
 
+- Package `harness`: run an agentic model with the loop, system prompt, tool schemas and limits
+  it was trained and evaluated with (a port of the platform's agentic evaluation loop).
+  `harness.New` targets a task's deployed model (`WithTaskName` / `WithTaskID`); its harness
+  contract is fetched from `GET /public/harness-contract/{task_id}` unless `WithContract` or
+  `WithContractFile` gives one. `harness.NewFromEndpoint` targets any OpenAI-compatible server,
+  such as a downloaded model on vLLM; tool calls a stock `vllm serve` leaves in the message
+  text are parsed client side. `NewWithModel` takes your own `ChatModel`.
+  `Conversation.Send` is an `iter.Seq2[Event, error]` of `*AssistantTurn`, `*ToolResult`,
+  `*Nudge` and `*FinalAnswer`; `Ask` returns only the answer, and the history carries over
+  between sends. Tools: Go functions (`Func[T]` with a schema derived from `T`, `NewTool`),
+  `MCPTools` (streamable HTTP, then SSE) and `HTTPTools` (`POST {base}/{tool}`). The contract's
+  schemas win: a contract tool without an implementation is an error, and an extra tool is
+  offered with a warning. `Client.Harness` uses the client's address and API key.
+  As in the platform's evaluation, the reasoning gate and observation simplification are off
+  whatever the contract says (`WithEnforceReasoning`, `WithSimplification` turn them on).
+  `Conversation.ReplaceSystemPrompt(systemPrompt, injectHints)` gives one conversation its own
+  system prompt. `Harness.Conversation(WithFields(...))` fills the system prompt's `{{field}}`
+  tokens as the platform does per row; `{{example}}` is the first message.
+- `ModelManager.GetHarnessContract(ctx, taskID, version)`.
 - `client.HuggingFace` (`HuggingFaceManager`): `Connection` (the Hugging Face account connected
   for the API key's user; never the token), `SearchDatasets` (`HFScopeMine` / `HFScopeAll`),
   `GetDataset`, and the export flow `GetExportOptions`, `CheckExportRepo`, `PreviewExport`,
@@ -28,6 +47,14 @@ Module path: `github.com/marketplace-specificai/go-specific-ai-sdk`.
 - Schemas: `HuggingFaceConnection`, `HuggingFaceDatasetSearch`, `HuggingFaceDatasetDetails`,
   `HuggingFaceExportOptions`, `HuggingFaceExportRepoCheck`, `HuggingFaceExportPreview`,
   `HuggingFaceExport` (`IsTerminal`).
+
+### Capabilities
+
+| Capability | Supported |
+| --- | --- |
+| Agentic harness — `harness.New`, `harness.NewFromEndpoint` | **Yes (first release with it)** |
+| Hugging Face browse and export — `client.HuggingFace` | **Yes (first release with it)** |
+| Published to the Go module proxy | **No — pending** |
 
 ## [v0.2.0] - 2026-11-17
 

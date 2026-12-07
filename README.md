@@ -288,6 +288,62 @@ done, err := hub.WaitForExport(ctx, started.ExportID, 3*time.Second)
 fmt.Println(done.Status, done.URL, err)
 ```
 
+## Agentic harness
+
+An agentic model scores best under the loop it was trained and evaluated with: the same system
+prompt, tool schemas, nudges, retries and limits. Package `harness` runs that loop on your side
+and calls your tools; the configuration comes from the task's harness contract.
+
+```go
+import "github.com/marketplace-specificai/go-specific-ai-sdk/harness"
+
+type SearchArgs struct {
+    Area string `json:"area" jsonschema:"Part of town"`
+    Food string `json:"food,omitempty" jsonschema:"Cuisine, if any"`
+}
+
+search := harness.Func("search_restaurant", "Find restaurants.",
+    func(ctx context.Context, args SearchArgs) (any, error) { return db.Search(args.Area, args.Food) })
+
+// A model deployed on the platform. The harness contract is fetched unless WithContract gives one.
+h, err := client.Harness(ctx, harness.WithTaskName("restaurant-agent"), harness.WithTools(search))
+
+// Or any OpenAI-compatible server, e.g. the downloaded model on vLLM, with the download's contract.
+h, err = harness.NewFromEndpoint(ctx, "http://localhost:8000/v1", "restaurant-agent",
+    harness.WithContractFile("harness_contract.json"),
+    harness.WithToolProviders(harness.MCPTools("https://mcp.example.com/mcp", harness.MCPToolsOptions{})))
+
+conv := h.Conversation()
+for event, err := range conv.Send(ctx, "Find a cheap restaurant in the north") { // events as they happen
+    if err != nil { log.Fatal(err) }
+    fmt.Println(event.Type(), event)
+}
+answer, err := conv.Ask(ctx, "Does it serve Thai food?") // history carries over
+```
+
+- **Tools:** Go functions (`harness.Func[T]` derives the schema from `T`; `harness.NewTool`
+  takes a hand-written one), `harness.MCPTools(url, ...)` (streamable HTTP, then SSE) and
+  `harness.HTTPTools(baseURL, ...)` (`POST {baseURL}/{tool_name}`, as the platform calls API tool
+  sources). Every tool in the contract needs an implementation with the same name, and the
+  contract's schemas are what the model sees. A tool the contract does not list is offered
+  with a warning.
+- **Events:** `*AssistantTurn`, `*ToolResult`, `*Nudge`, then `*FinalAnswer` (`Answer`,
+  `Reasoning`, `Reason`). Breaking out of the loop leaves the conversation unchanged.
+- **System prompt:** `conv.ReplaceSystemPrompt("...", true)` runs one conversation with its own
+  system prompt instead of the contract's; the bool appends the contract's tool hints.
+- **System prompt fields:** `h.Conversation(harness.WithFields(map[string]string{"channel": "email"}))`
+  fills the system prompt's `{{channel}}`, as the platform fills dataset fields per row.
+  `{{example}}` is the conversation's first message unless the fields have an `example`. A field
+  with no value stays as written, with a warning on the `WithLogger` logger.
+- **Ending a run:** the model answers in plain text or with the built-in `final_answer` tool,
+  after at least one successful tool call. As in the platform's evaluation, the reasoning
+  template is not enforced; pass `harness.WithEnforceReasoning(true)` to enforce it.
+- **vLLM:** a stock `vllm serve <base> --enable-lora --lora-modules restaurant-agent=<adapter>`
+  works. Tool calls the server leaves in the message text are parsed client side, and a server
+  that rejects `tool_choice` is retried without it.
+- `harness.New(ctx, ...)` works without a `Client` (`WithAPIKey`, `WithBaseURL`, or
+  `SPECIFIC_AI_API_KEY` / `SPECIFIC_AI_BASE_URL`); `harness.NewWithModel` takes your own `ChatModel`.
+
 ## Error Handling
 
 The SDK returns typed errors for different HTTP status codes:
@@ -327,6 +383,8 @@ See the [examples/](examples/) directory for complete working examples:
 - [Log](examples/log/) — Log external (non-SpecificAI) model interactions into the platform
 - [OpenAI Wrapper](examples/openai/) — OpenAI Chat Completions with tracing
 - [Anthropic Wrapper](examples/anthropic/) — Anthropic Messages API with tracing
+- [Harness on the platform](examples/harness_platform/) — Run a deployed agentic model with Go tools
+- [Harness on vLLM](examples/harness_vllm/) — Run a downloaded agentic model served on vLLM
 
 ## License
 
