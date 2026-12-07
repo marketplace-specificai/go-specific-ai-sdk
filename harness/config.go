@@ -25,7 +25,9 @@ func noThinkingExtraBody() map[string]any {
 const (
 	mustCallToolTextNudge  = "You must call a tool at least once successfully before providing a final answer. Use the tool schemas provided."
 	mustCallToolFinalNudge = "You must call a tool at least once successfully before submitting a final answer."
-	endOfBudgetCoda        = "You have used your tool-call budget. " +
+	// A model that insists, as one decoding greedily does, gets its next final_answer accepted.
+	maxMustCallToolRejections = 3
+	endOfBudgetCoda           = "You have used your tool-call budget. " +
 		"Based ONLY on values you have actually observed in the tool " +
 		"outputs above, call final_answer now. Generate `reasoning` " +
 		"FIRST (non-empty), then `answer`."

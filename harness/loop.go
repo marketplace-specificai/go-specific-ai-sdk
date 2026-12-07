@@ -13,16 +13,20 @@ import (
 // platform's agentic evaluation, so the model meets the same nudges, limits and
 // observation formatting it was trained and scored with. It differs only where
 // an SDK has to: it yields events as they happen, continues an existing
-// conversation, and returns model errors instead of answering with them.
+// conversation (where a tool call that succeeded for an earlier message counts,
+// so a follow-up may answer from it), and returns model errors instead of
+// answering with them.
 
-// runState is per-Send bookkeeping, reset for every user message.
+// runState is per-Send bookkeeping, reset for every user message, except
+// successfulCalls, which spans the conversation.
 type runState struct {
-	successfulCalls   int
-	seenCalls         map[string]int
-	failedDispatches  map[string]int
-	recoveryRetries   map[string]int
-	priorObservations []string
-	reasoningRetries  int
+	successfulCalls        int
+	seenCalls              map[string]int
+	failedDispatches       map[string]int
+	recoveryRetries        map[string]int
+	priorObservations      []string
+	reasoningRetries       int
+	mustCallToolRejections int
 }
 
 func callKey(toolName string, arguments *object) string {
@@ -37,9 +41,10 @@ type loop struct {
 }
 
 // run answers userMessage on top of history, which systemMessage opens when it
-// is empty. commit receives the new history once the run finishes, so a run
-// abandoned midway leaves the conversation as it was.
-func (l *loop) run(ctx context.Context, history []Message, systemMessage, userMessage string, commit func([]Message)) iter.Seq2[Event, error] {
+// is empty. successfulCalls are the tool calls that already succeeded in
+// history. commit receives the new history and count once the run finishes, so
+// a run abandoned midway leaves the conversation as it was.
+func (l *loop) run(ctx context.Context, history []Message, successfulCalls int, systemMessage, userMessage string, commit func([]Message, int)) iter.Seq2[Event, error] {
 	return func(yield func(Event, error) bool) {
 		c := l.contract
 		schemas := l.tools.schemas
@@ -50,7 +55,7 @@ func (l *loop) run(ctx context.Context, history []Message, systemMessage, userMe
 			messages = []Message{{Role: "system", Content: systemMessage}}
 		}
 		messages = append(messages, Message{Role: "user", Content: userMessage})
-		state := &runState{seenCalls: map[string]int{}, failedDispatches: map[string]int{}, recoveryRetries: map[string]int{}}
+		state := &runState{successfulCalls: successfulCalls, seenCalls: map[string]int{}, failedDispatches: map[string]int{}, recoveryRetries: map[string]int{}}
 		var final *FinalAnswer
 		turn := 0
 
@@ -109,7 +114,8 @@ func (l *loop) run(ctx context.Context, history []Message, systemMessage, userMe
 					reasoning := pyStrip(pyStr(defaultEmpty(arguments, "reasoning")))
 					answer := pyStrip(pyStr(defaultEmpty(arguments, "answer")))
 					rejection := ""
-					if state.successfulCalls == 0 && len(schemas) > 0 {
+					if state.successfulCalls == 0 && len(schemas) > 0 && state.mustCallToolRejections < maxMustCallToolRejections {
+						state.mustCallToolRejections++
 						rejection = mustCallToolFinalNudge
 					} else if c.EnforceReasoning && !reasoningOK(reasoning, rules) && state.reasoningRetries < rules.MaxRetries {
 						state.reasoningRetries++
@@ -185,7 +191,7 @@ func (l *loop) run(ctx context.Context, history []Message, systemMessage, userMe
 		if final == nil {
 			final = &FinalAnswer{Reason: StopExhausted, Turns: turn}
 		}
-		commit(messages)
+		commit(messages, state.successfulCalls)
 		yield(final, nil)
 	}
 }

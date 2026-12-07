@@ -24,6 +24,7 @@ type Conversation struct {
 	fields         map[string]string
 	mu             sync.Mutex
 	history        []Message
+	successful     int
 	systemMessage  *string
 	example        string
 	warnedUnfilled bool
@@ -67,6 +68,7 @@ func (c *Conversation) ReplaceSystemPrompt(systemPrompt string, injectHints bool
 func (c *Conversation) Send(ctx context.Context, message string) iter.Seq2[Event, error] {
 	c.mu.Lock()
 	history := append([]Message(nil), c.history...)
+	successful := c.successful
 	var systemMessage string
 	if len(history) == 0 {
 		c.example = message
@@ -80,9 +82,10 @@ func (c *Conversation) Send(ctx context.Context, message string) iter.Seq2[Event
 		systemMessage = c.render(template)
 	}
 	c.mu.Unlock()
-	return c.loop.run(ctx, history, systemMessage, message, func(messages []Message) {
+	return c.loop.run(ctx, history, successful, systemMessage, message, func(messages []Message, successfulCalls int) {
 		c.mu.Lock()
 		c.history = messages
+		c.successful = successfulCalls
 		c.mu.Unlock()
 	})
 }
@@ -118,6 +121,7 @@ func (c *Conversation) Messages() []Message {
 func (c *Conversation) Reset() {
 	c.mu.Lock()
 	c.history = nil
+	c.successful = 0
 	c.mu.Unlock()
 }
 
