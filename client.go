@@ -3,10 +3,12 @@ package specificai
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/marketplace-specificai/go-specific-ai-sdk/harness"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/inference"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/internal/httpclient"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/platform"
@@ -44,6 +46,8 @@ type Client struct {
 	inference *inference.Client
 	tracer    *tracing.Collector
 	trace     bool
+	baseURL   string
+	apiKey    string
 }
 
 // NewClient creates a new SpecificAI client with the given options.
@@ -67,7 +71,7 @@ func NewClient(opts ...Option) (*Client, error) {
 		cfg.apiKey = os.Getenv("SPECIFIC_AI_API_KEY")
 	}
 
-	c := &Client{trace: cfg.trace}
+	c := &Client{trace: cfg.trace, baseURL: cfg.baseURL, apiKey: cfg.apiKey}
 
 	if cfg.baseURL != "" {
 		httpOpts := []httpclient.Option{
@@ -134,15 +138,21 @@ func NewClient(opts ...Option) (*Client, error) {
 // Create runs inference on a deployed SpecificAI model (2-mode priority):
 //
 // Mode 1 — Direct Triton (WithInferenceURL): taskName and projectName required; modelID ignored.
-// Mode 2 — Gateway with modelID (modelID non-empty): taskName and projectName ignored.
-//   The model ID already names the version (e.g. "6890bd049414abe1d38d3bf7.v3").
-//   Prefer CreateByModelID for a cleaner call site.
+// Mode 2 — Gateway with modelID (modelID non-empty): modelID (e.g. "6890bd049414abe1d38d3bf7.v3")
+// names the model and its version. taskName and projectName only label the trace (WithTrace),
+// which a modelID call without taskName does not send.
 func (c *Client) Create(ctx context.Context, message, taskName, projectName, modelID string) (inference.LMResponse, error) {
 	if c.inference == nil {
 		return nil, fmt.Errorf("inference not configured: initialize with WithInferenceURL or WithBaseURL")
 	}
 	if projectName == "" && modelID == "" {
 		projectName = "default"
+	}
+	// A trace is filed under its task, so a modelID call without the task name cannot be traced.
+	traced := c.trace && c.tracer != nil
+	if traced && modelID != "" && taskName == "" {
+		log.Println("specificai: pass taskName and projectName with modelID to trace this call; no trace was sent")
+		traced = false
 	}
 
 	start := time.Now()
@@ -156,7 +166,7 @@ func (c *Client) Create(ctx context.Context, message, taskName, projectName, mod
 	if err != nil {
 		errStr := err.Error()
 		inferenceError = &errStr
-		if c.trace && c.tracer != nil {
+		if traced {
 			c.tracer.Collect(tracing.Record{
 				ModelName:         "specific.ai",
 				Prompt:            message,
@@ -173,7 +183,7 @@ func (c *Client) Create(ctx context.Context, message, taskName, projectName, mod
 		return nil, fmt.Errorf("inference failed: %w", err)
 	}
 
-	if c.trace && c.tracer != nil {
+	if traced {
 		c.tracer.Collect(tracing.Record{
 			ModelName:         "specific.ai",
 			Prompt:            message,
@@ -191,7 +201,8 @@ func (c *Client) Create(ctx context.Context, message, taskName, projectName, mod
 }
 
 // CreateByModelID runs inference through the gateway on the model that modelID
-// ("{usecase_id}.v{version}") names. It needs WithBaseURL and WithWorkspaceID.
+// ("{usecase_id}.v{version}") names. It needs WithBaseURL and WithWorkspaceID. It sends no
+// trace: to trace the call, use Create with the task and project names.
 func (c *Client) CreateByModelID(ctx context.Context, message, modelID string) (inference.LMResponse, error) {
 	if modelID == "" {
 		return nil, fmt.Errorf("modelID is required")
@@ -292,6 +303,18 @@ func (c *Client) LogEntityRecognition(ctx context.Context, example string, entit
 		response = &inference.EntityRecognitionResponse{Entities: entities}
 	}
 	return c.log(example, response, taskName, projectName, string(inference.TaskTypeEntityRecognition), opts...)
+}
+
+// Harness runs an agentic task's deployed model under the harness it was
+// trained with, using this client's base URL and API key:
+//
+//	h, err := client.Harness(ctx, harness.WithTaskName("restaurant-agent"), harness.WithTools(search))
+//
+// See the harness package for the options and for running against your own
+// OpenAI-compatible server.
+func (c *Client) Harness(ctx context.Context, opts ...harness.Option) (*harness.Harness, error) {
+	defaults := []harness.Option{harness.WithBaseURL(c.baseURL), harness.WithAPIKey(c.apiKey)}
+	return harness.New(ctx, append(defaults, opts...)...)
 }
 
 // Close flushes pending traces and releases resources.

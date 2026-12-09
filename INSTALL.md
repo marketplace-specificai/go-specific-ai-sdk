@@ -164,7 +164,7 @@ The SDK returns typed errors for common failure modes:
 ```go
 import specificai "github.com/marketplace-specificai/go-specific-ai-sdk"
 
-resp, err := client.Create(ctx, message, task, project)
+resp, err := client.Create(ctx, message, task, project, "")
 if err != nil {
     var apiErr *specificai.APIError
     if errors.As(err, &apiErr) {

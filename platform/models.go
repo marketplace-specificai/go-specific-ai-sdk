@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/marketplace-specificai/go-specific-ai-sdk/internal/httpclient"
@@ -196,6 +198,23 @@ func (m *ModelManager) GetEndpoint(ctx context.Context, taskID string) (*Inferen
 		return nil, err
 	}
 	return &ep, nil
+}
+
+// GetHarnessContract returns the harness contract (prompt, tool schemas and loop
+// limits) an agentic model was trained with, of version or, when nil, of the
+// deployed version. Calls GET /public/harness-contract/{taskID}.
+func (m *ModelManager) GetHarnessContract(ctx context.Context, taskID string, version *float64) (json.RawMessage, error) {
+	var query url.Values
+	if version != nil {
+		query = url.Values{"version": {strconv.FormatFloat(*version, 'f', -1, 64)}}
+	}
+	body, _, err := m.client.Do(ctx, httpclient.RequestParams{
+		Method: "GET", Path: fmt.Sprintf("/public/harness-contract/%s", taskID), Query: query,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 // Deploy deploys or undeploys a model version.

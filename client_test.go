@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/marketplace-specificai/go-specific-ai-sdk/harness"
 	"github.com/marketplace-specificai/go-specific-ai-sdk/inference"
 )
 
@@ -75,6 +77,69 @@ func TestNewClient_InferenceMode(t *testing.T) {
 
 // tritonHandler serves a minimal Triton classification response and records the
 // path it was asked for, so tests can assert which base URL was used.
+// tracingGateway answers inference like Triton and records the trace records it receives.
+func tracingGateway(t *testing.T, traces *[]map[string]any) *httptest.Server {
+	t.Helper()
+	var gotPath string
+	infer := tritonHandler(t, &gotPath)
+	var mu sync.Mutex
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/public/api/collect_raw_data" {
+			infer(w, r)
+			return
+		}
+		var record map[string]any
+		json.NewDecoder(r.Body).Decode(&record)
+		mu.Lock()
+		*traces = append(*traces, record)
+		mu.Unlock()
+	}))
+}
+
+func newTracedGatewayClient(t *testing.T, url string) *Client {
+	t.Helper()
+	t.Setenv("SPECIFIC_AI_BASE_URL", "")
+	t.Setenv("SPECIFIC_AI_API_KEY", "")
+	client, err := NewClient(WithBaseURL(url), WithWorkspaceID("ws1"), WithTrace(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+func TestCreate_ModelIDWithTaskNameIsTraced(t *testing.T) {
+	var traces []map[string]any
+	srv := tracingGateway(t, &traces)
+	defer srv.Close()
+	client := newTracedGatewayClient(t, srv.URL)
+
+	if _, err := client.Create(context.Background(), "the prompt", "my_task", "my_project", "uc1.v1"); err != nil {
+		t.Fatal(err)
+	}
+	client.Close() // flushes pending records synchronously
+
+	if len(traces) != 1 || traces[0]["usecase_name"] != "my_task" || traces[0]["usecase_group"] != "my_project" {
+		t.Fatalf("expected one trace for my_task in my_project, got %v", traces)
+	}
+}
+
+func TestCreateByModelID_SendsNoTrace(t *testing.T) {
+	var traces []map[string]any
+	srv := tracingGateway(t, &traces)
+	defer srv.Close()
+	client := newTracedGatewayClient(t, srv.URL)
+
+	resp, err := client.CreateByModelID(context.Background(), "the prompt", "uc1.v1")
+	if err != nil || resp == nil {
+		t.Fatalf("expected the model's answer, got %v, %v", resp, err)
+	}
+	client.Close()
+
+	if len(traces) != 0 {
+		t.Fatalf("expected no trace for a modelID call without a task name, got %v", traces)
+	}
+}
+
 func tritonHandler(t *testing.T, gotPath *string) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -474,5 +539,33 @@ func TestBaseURL_WithWorkspaceIDAndModelIDRoutesToGateway(t *testing.T) {
 	// The gateway resolves the Triton model internally - no model name in the client URL.
 	if want := "/" + workspaceID + "/models/" + modelID + "/infer"; gotPath != want {
 		t.Fatalf("expected path %s, got %s", want, gotPath)
+	}
+}
+
+func TestClientHarnessUsesClientCredentials(t *testing.T) {
+	var auth []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = append(auth, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/public/inference-endpoint/tid":
+			_ = json.NewEncoder(w).Encode(map[string]string{"model_id": "tid.v1", "model_url": "http://" + r.Host + "/m/v1/chat/completions"})
+		case "/public/harness-contract/tid":
+			_, _ = w.Write([]byte(`{"system_prompt": "p"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	client, err := NewClient(WithBaseURL(srv.URL), WithAPIKey("sk-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := client.Harness(context.Background(), harness.WithTaskID("tid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Contract().SystemPrompt != "p" || len(auth) != 2 || auth[0] != "Bearer sk-1" || auth[1] != "Bearer sk-1" {
+		t.Errorf("contract = %+v, auth = %v", h.Contract(), auth)
 	}
 }

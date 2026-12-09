@@ -27,5 +27,5 @@
 //	if err != nil { log.Fatal(err) }
 //	defer client.Close()
 //
-//	resp, err := client.Create(context.Background(), "Classify this text", "my_task", "my_project")
+//	resp, err := client.Create(context.Background(), "Classify this text", "my_task", "my_project", "")
 package specificai
